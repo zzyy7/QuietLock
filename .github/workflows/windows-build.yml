@@ -1,0 +1,76 @@
+
+name: QuietLock Windows Build
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build QuietLock for Windows
+    runs-on: windows-2025
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          rustup default stable
+
+      - name: Verify build tools
+        shell: pwsh
+        run: |
+          rustc --version
+          cargo --version
+          cmake --version
+
+      - name: Build QuietLock
+        shell: pwsh
+        run: .\build.ps1
+
+      - name: Package application
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem ".\build" -Filter "QuietLock.exe" -Recurse |
+            Select-Object -First 1
+
+          if (-not $exe) {
+            throw "QuietLock.exe was not created."
+          }
+
+          $dll = Join-Path $exe.DirectoryName "quietlock_core.dll"
+
+          if (-not (Test-Path $dll)) {
+            throw "quietlock_core.dll is missing."
+          }
+
+          $stage = Join-Path $env:RUNNER_TEMP "QuietLock-package"
+
+          New-Item -ItemType Directory -Path $stage -Force |
+            Out-Null
+
+          Copy-Item $exe.FullName $stage
+          Copy-Item $dll $stage
+          Copy-Item ".\README.md" $stage
+
+          Compress-Archive `
+            -Path (Join-Path $stage "*") `
+            -DestinationPath ".\QuietLock-windows-x64.zip" `
+            -Force
+
+      - name: Upload compiled application
+        uses: actions/upload-artifact@v7
+        with:
+          name: QuietLock-windows-x64
+          path: QuietLock-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
